@@ -1,0 +1,31 @@
+{
+  "name": "ai-poker",
+  "version": "0.1.0",
+  "description": "Texas Hold'em poker engine with SQLite state storage.",
+  "type": "commonjs",
+  "main": "dist/index.js",
+  "scripts": {
+    "build": "npm run build:engine && npm run build:ui && npm run build:player-ui",
+    "build:engine": "tsc",
+    "build:ui": "npm --prefix ui run build",
+    "build:player-ui": "npm --prefix ui-player run build",
+    "dev": "tsx src/index.ts",
+    "start": "node dist/index.js",
+    "serve": "tsx src/server.ts"
+  },
+  "dependencies": {
+    "@opentelemetry/api": "^1.9.0",
+    "@opentelemetry/exporter-metrics-otlp-http": "^0.50.0",
+    "@opentelemetry/resources": "^1.23.0",
+    "@opentelemetry/sdk-metrics": "^1.23.0",
+    "@opentelemetry/semantic-conventions": "^1.23.0",
+    "better-sqlite3": "^9.4.5",
+    "jose": "^5.2.4"
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "^7.6.13",
+    "@types/node": "^22.10.2",
+    "tsx": "^4.19.2",
+    "typescript": "^5.6.3"
+  }
+}

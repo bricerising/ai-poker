@@ -1,0 +1,11 @@
+apiVersion: 1
+
+providers:
+  - name: "Poker Engine"
+    orgId: 1
+    folder: "Poker"
+    type: file
+    disableDeletion: false
+    updateIntervalSeconds: 10
+    options:
+      path: /var/lib/grafana/dashboards

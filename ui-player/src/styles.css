@@ -1,0 +1,175 @@
+:root {
+  color-scheme: light;
+  font-family: "Space Grotesk", system-ui, sans-serif;
+  background: #0b1220;
+  color: #f6f0e2;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  background: radial-gradient(circle at top, #1f324a 0%, #0b1220 55%);
+}
+
+#root {
+  min-height: 100vh;
+}
+
+.app {
+  display: grid;
+  gap: 24px;
+  padding: 32px;
+  max-width: 1000px;
+  margin: 0 auto;
+}
+
+header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+h1 {
+  margin: 8px 0 0;
+  font-size: 2rem;
+  letter-spacing: -0.03em;
+}
+
+h2 {
+  margin: 0;
+}
+
+.eyebrow {
+  text-transform: uppercase;
+  letter-spacing: 0.2em;
+  font-size: 0.7rem;
+  margin: 0;
+  color: #c2b893;
+}
+
+.panel {
+  background: rgba(18, 26, 40, 0.85);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 16px;
+  padding: 24px;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.35);
+}
+
+.panel__header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 16px;
+  gap: 12px;
+}
+
+.status {
+  padding: 8px 16px;
+  border-radius: 999px;
+  font-size: 0.85rem;
+}
+
+.status--idle {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.status--success {
+  background: rgba(30, 147, 90, 0.3);
+  color: #baf2d0;
+}
+
+.status--error {
+  background: rgba(186, 49, 49, 0.3);
+  color: #f3b5b5;
+}
+
+.header-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.grid {
+  display: grid;
+  gap: 16px;
+}
+
+.grid.two {
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+}
+
+.field label {
+  display: block;
+  font-size: 0.8rem;
+  margin-bottom: 6px;
+}
+
+input {
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(12, 16, 24, 0.9);
+  color: inherit;
+}
+
+button {
+  border: 0;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.1);
+  color: inherit;
+  cursor: pointer;
+}
+
+button.ghost {
+  background: transparent;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+}
+
+button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.player-info {
+  display: grid;
+  gap: 12px;
+}
+
+.community {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+
+.card {
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: #f2c94c;
+  color: #2b2212;
+  font-weight: 600;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.muted {
+  color: #9aa3b5;
+}
+
+@media (max-width: 720px) {
+  .app {
+    padding: 20px;
+  }
+
+  header {
+    align-items: flex-start;
+  }
+}

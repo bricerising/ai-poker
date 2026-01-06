@@ -1,0 +1,67 @@
+{
+  "realm": "ai-poker",
+  "enabled": true,
+  "clients": [
+    {
+      "clientId": "poker-admin-ui",
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "redirectUris": ["http://localhost:5173/*"],
+      "webOrigins": ["http://localhost:5173"]
+    },
+    {
+      "clientId": "poker-player-ui",
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "redirectUris": ["http://localhost:5174/*"],
+      "webOrigins": ["http://localhost:5174"]
+    }
+  ],
+  "users": [
+    {
+      "username": "admin",
+      "enabled": true,
+      "credentials": [{ "type": "password", "value": "admin", "temporary": false }]
+    },
+    {
+      "username": "player1",
+      "enabled": true,
+      "credentials": [{ "type": "password", "value": "poker", "temporary": false }]
+    },
+    {
+      "username": "player2",
+      "enabled": true,
+      "credentials": [{ "type": "password", "value": "poker", "temporary": false }]
+    },
+    {
+      "username": "player3",
+      "enabled": true,
+      "credentials": [{ "type": "password", "value": "poker", "temporary": false }]
+    },
+    {
+      "username": "player4",
+      "enabled": true,
+      "credentials": [{ "type": "password", "value": "poker", "temporary": false }]
+    },
+    {
+      "username": "player5",
+      "enabled": true,
+      "credentials": [{ "type": "password", "value": "poker", "temporary": false }]
+    },
+    {
+      "username": "player6",
+      "enabled": true,
+      "credentials": [{ "type": "password", "value": "poker", "temporary": false }]
+    },
+    {
+      "username": "player7",
+      "enabled": true,
+      "credentials": [{ "type": "password", "value": "poker", "temporary": false }]
+    },
+    {
+      "username": "player8",
+      "enabled": true,
+      "credentials": [{ "type": "password", "value": "poker", "temporary": false }]
+    }
+  ]
+}

@@ -1,0 +1,131 @@
+version: "3.9"
+
+services:
+  poker-engine:
+    image: node:20-alpine
+    container_name: poker-engine
+    working_dir: /app
+    environment:
+      PORT: "3000"
+      POKER_DB: "/data/poker.sqlite"
+      AUTH_ENABLED: "true"
+      KEYCLOAK_ISSUER: "http://localhost:8080/realms/ai-poker"
+      KEYCLOAK_JWKS_URL: "http://keycloak:8080/realms/ai-poker/protocol/openid-connect/certs"
+      OTEL_EXPORTER_OTLP_ENDPOINT: "http://otel-collector:4318/v1/metrics"
+      OTEL_METRIC_EXPORT_INTERVAL_MS: "5000"
+      CORS_ORIGINS: "http://localhost:5173,http://localhost:5174"
+    ports:
+      - "3000:3000"
+    volumes:
+      - ./dist:/app/dist:ro
+      - ./package.json:/app/package.json:ro
+      - ./package-lock.json:/app/package-lock.json:ro
+      - poker-node-modules:/app/node_modules
+      - poker-data:/data
+    command: ["sh", "-c", "npm ci --omit=dev && node dist/server.js"]
+    depends_on:
+      - otel-collector
+      - keycloak
+  poker-ui:
+    image: node:20-alpine
+    container_name: poker-ui
+    working_dir: /ui
+    environment:
+      VITE_API_BASE_URL: "http://127.0.0.1:3000"
+      VITE_KEYCLOAK_URL: "http://localhost:8080"
+      VITE_KEYCLOAK_REALM: "ai-poker"
+      VITE_KEYCLOAK_CLIENT_ID: "poker-admin-ui"
+    ports:
+      - "5173:5173"
+    volumes:
+      - ./ui:/ui
+    command: ["sh", "-c", "npm install && npm run dev -- --host 0.0.0.0 --port 5173"]
+    depends_on:
+      - poker-engine
+      - keycloak
+
+  poker-player-ui:
+    image: node:20-alpine
+    container_name: poker-player-ui
+    working_dir: /ui
+    environment:
+      VITE_API_BASE_URL: "http://127.0.0.1:3000"
+      VITE_KEYCLOAK_URL: "http://localhost:8080"
+      VITE_KEYCLOAK_REALM: "ai-poker"
+      VITE_KEYCLOAK_CLIENT_ID: "poker-player-ui"
+    ports:
+      - "5174:5174"
+    volumes:
+      - ./ui-player:/ui
+    command: ["sh", "-c", "npm install && npm run dev -- --host 0.0.0.0 --port 5174"]
+    depends_on:
+      - poker-engine
+      - keycloak
+
+  otel-collector:
+    image: otel/opentelemetry-collector:0.98.0
+    container_name: otel-collector
+    command: ["--config=/etc/otel-collector-config.yaml"]
+    volumes:
+      - ./otel-collector-config.yaml:/etc/otel-collector-config.yaml:ro
+    ports:
+      - "4318:4318"
+      - "9464:9464"
+
+  prometheus:
+    image: prom/prometheus:v2.50.1
+    container_name: prometheus
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    ports:
+      - "9090:9090"
+    depends_on:
+      - otel-collector
+
+  grafana:
+    image: grafana/grafana:10.4.3
+    container_name: grafana
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: "Viewer"
+      GF_USERS_DEFAULT_THEME: "light"
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports:
+      - "3001:3000"
+    depends_on:
+      - prometheus
+
+  keycloak-db:
+    image: postgres:16-alpine
+    container_name: keycloak-db
+    environment:
+      POSTGRES_DB: keycloak
+      POSTGRES_USER: keycloak
+      POSTGRES_PASSWORD: keycloak
+    volumes:
+      - keycloak-data:/var/lib/postgresql/data
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:24.0.3
+    container_name: keycloak
+    environment:
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://keycloak-db:5432/keycloak
+      KC_DB_USERNAME: keycloak
+      KC_DB_PASSWORD: keycloak
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: admin
+    command: ["start-dev", "--import-realm"]
+    volumes:
+      - ./keycloak:/opt/keycloak/data/import:ro
+    ports:
+      - "8080:8080"
+    depends_on:
+      - keycloak-db
+
+volumes:
+  poker-data:
+  poker-node-modules:
+  keycloak-data:
