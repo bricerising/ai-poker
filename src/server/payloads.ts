@@ -6,7 +6,8 @@ export type AddPlayerPayload = {
 };
 
 export type PlayerActionPayload = {
-  action: "check" | "call" | "fold";
+  action: "check" | "call" | "fold" | "bet" | "raise";
+  amount?: number;
 };
 
 export function parseAddPlayerPayload(value: unknown): AddPlayerPayload | null {
@@ -52,9 +53,15 @@ export function parsePlayerAction(value: unknown): PlayerActionPayload | null {
   if (!action) {
     return null;
   }
-  const allowed = new Set(["check", "call", "fold"]);
+  const allowed = new Set(["check", "call", "fold", "bet", "raise"]);
   if (!allowed.has(action)) {
     return null;
+  }
+  if (value.amount !== undefined) {
+    if (typeof value.amount !== "number" || !Number.isFinite(value.amount)) {
+      return null;
+    }
+    return { action: action as PlayerActionPayload["action"], amount: value.amount };
   }
   return { action: action as PlayerActionPayload["action"] };
 }

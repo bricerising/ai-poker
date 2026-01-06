@@ -17,6 +17,8 @@ This file tracks key decisions and steps taken during development so the project
 ## Implemented Features
 
 - Texas Hold'em flow: create game, add up to 8 players, deal hands, deal flop/turn/river, showdown, reset hand.
+- Betting now tracks pots, blinds/antes, player chip stacks, and supports check/call/fold/bet/raise with per-round contributions.
+- Showdown evaluates best 5-card hands from 7 cards (standard 52-card deck, no wilds) and awards the pot to the winner(s).
 - Persistent state in SQLite: players, hands, deck, community cards, and game stage.
 - HTTP API in `src/server/index.ts`, with reusable handlers in `src/server/`.
 - OpenTelemetry metrics in `src/telemetry.ts` (documented in `METRICS.md`).
@@ -29,12 +31,14 @@ This file tracks key decisions and steps taken during development so the project
 - The game creator starts the game; initial dealer is chosen randomly at start.
 - Player UI remembers the last game id in local storage to restore seats on refresh.
 - Player UI receives live updates via SSE at `/games/{gameId}/stream`.
+- Player UI now shows chips/pot/current bet and supports bet/raise actions with amounts.
 - Betting rounds auto-advance the deal (flop/turn/river/showdown) once all active players act.
 
 ## Key Files
 
 - `src/db.ts` — SQLite schema and DB helper.
 - `src/poker.ts` — game logic and stage transitions.
+- `src/hand-evaluator.ts` — hand ranking and showdown comparisons.
 - `src/server/index.ts` — HTTP API entrypoint; handler modules live in `src/server/`.
 - `src/telemetry.ts` — OpenTelemetry metrics setup.
 - `src/openapi.ts` — OpenAPI spec generator.

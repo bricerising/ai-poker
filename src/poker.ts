@@ -1,3 +1,4 @@
+import { compareHands, evaluateBestHand } from "./hand-evaluator";
 import type { GameRepository, GameStage, PlayerRecord, TurnState } from "./repository";
 
 const RANKS = ["2", "3", "4", "5", "6", "7", "8", "9", "T", "J", "Q", "K", "A"];
@@ -5,16 +6,38 @@ const SUITS = ["C", "D", "H", "S"];
 const MAX_PLAYERS = 8;
 const MIN_SEAT = 1;
 const MAX_SEAT = 8;
+const DEFAULT_SMALL_BLIND = 1;
+const DEFAULT_BIG_BLIND = 2;
+const DEFAULT_ANTE = 0;
+const DEFAULT_STARTING_STACK = 1000;
+
+type BettingAction = "fold" | "check" | "call" | "bet" | "raise";
 
 export class PokerGameService {
   constructor(private repository: GameRepository) {}
 
   async createGame(createdBy?: string | null): Promise<number> {
-    const game = await this.repository.createGame(createdBy ?? null);
+    const game = await this.repository.createGame({
+      createdBy: createdBy ?? null,
+      smallBlind: DEFAULT_SMALL_BLIND,
+      bigBlind: DEFAULT_BIG_BLIND,
+      ante: DEFAULT_ANTE,
+      startingStack: DEFAULT_STARTING_STACK,
+    });
     return game.id;
   }
 
-  async listGames(): Promise<Array<{ id: number; createdAt: string }>> {
+  async listGames(): Promise<
+    Array<{
+      id: number;
+      createdAt: string;
+      createdBy: string | null;
+      smallBlind: number;
+      bigBlind: number;
+      ante: number;
+      startingStack: number;
+    }>
+  > {
     return this.repository.listGames();
   }
 
@@ -24,6 +47,18 @@ export class PokerGameService {
     seat?: number,
     authSubject?: string | null
   ): Promise<number> {
+    const game = await this.repository.getGame(gameId);
+    if (!game) {
+      throw new Error(`Game ${gameId} not found.`);
+    }
+
+    if (authSubject) {
+      const existingPlayer = await this.repository.getPlayerByAuthSubject(gameId, authSubject);
+      if (existingPlayer) {
+        return existingPlayer.id;
+      }
+    }
+
     const existing = await this.repository.getPlayers(gameId);
     if (existing.length >= MAX_PLAYERS) {
       throw new Error(`Game ${gameId} already has ${MAX_PLAYERS} players.`);
@@ -38,20 +73,24 @@ export class PokerGameService {
       throw new Error(`Seat ${assignedSeat} is already taken.`);
     }
 
-    if (authSubject) {
-      const existingPlayer = await this.repository.getPlayerByAuthSubject(gameId, authSubject);
-      if (existingPlayer) {
-        return existingPlayer.id;
-      }
-    }
-
-    return this.repository.addPlayer(gameId, name, assignedSeat, authSubject ?? null);
+    return this.repository.addPlayer(
+      gameId,
+      name,
+      assignedSeat,
+      game.startingStack,
+      authSubject ?? null
+    );
   }
 
   async dealHands(gameId: number): Promise<Record<string, string[]>> {
-    const stage = await this.getStage(gameId);
-    if (stage !== "waiting" && stage !== "showdown") {
-      throw new Error(`Cannot deal new hands during ${stage} for game ${gameId}.`);
+    const gameState = await this.repository.getGameState(gameId);
+    if (gameState.stage !== "waiting" && gameState.stage !== "showdown") {
+      throw new Error(`Cannot deal new hands during ${gameState.stage} for game ${gameId}.`);
+    }
+
+    const game = await this.repository.getGame(gameId);
+    if (!game) {
+      throw new Error(`Game ${gameId} not found.`);
     }
 
     const players = await this.repository.getPlayers(gameId);
@@ -75,17 +114,29 @@ export class PokerGameService {
 
     await this.repository.setDeck(gameId, deck);
     await this.repository.setCommunity(gameId, []);
+
     const handId = turnState.handId + 1;
     const nextState =
-      stage === "waiting" && handId > 1
+      gameState.stage === "waiting" && handId > 1
         ? this.computeNextTurnState(players, turnState)
         : turnState;
+
     await this.repository.setTurnState(gameId, {
       ...nextState,
       handId,
       currentTurnSeat: this.firstActionSeat("preflop", nextState, players),
     });
-    await this.setStage(gameId, "preflop");
+
+    await this.repository.setGameState(gameId, {
+      stage: "preflop",
+      pot: 0,
+      currentBet: 0,
+      minRaise: game.bigBlind,
+      lastAggressorSeat: null,
+      lastWinners: [],
+    });
+
+    await this.postForcedBets(gameId, players, nextState, game);
 
     return hands;
   }
@@ -96,7 +147,7 @@ export class PokerGameService {
     await this.repository.setCommunity(gameId, drawn);
     await this.repository.setDeck(gameId, remaining);
     await this.resetTurnForStage(gameId, "flop");
-    await this.setStage(gameId, "flop");
+    await this.resetBettingRound(gameId, "flop");
     return drawn;
   }
 
@@ -108,7 +159,7 @@ export class PokerGameService {
     await this.repository.setCommunity(gameId, updated);
     await this.repository.setDeck(gameId, remaining);
     await this.resetTurnForStage(gameId, "turn");
-    await this.setStage(gameId, "turn");
+    await this.resetBettingRound(gameId, "turn");
     return updated;
   }
 
@@ -120,14 +171,13 @@ export class PokerGameService {
     await this.repository.setCommunity(gameId, updated);
     await this.repository.setDeck(gameId, remaining);
     await this.resetTurnForStage(gameId, "river");
-    await this.setStage(gameId, "river");
+    await this.resetBettingRound(gameId, "river");
     return updated;
   }
 
   async showDown(gameId: number): Promise<void> {
     await this.ensureStage(gameId, "river", "showdown");
-    await this.resetTurnForStage(gameId, "showdown");
-    await this.setStage(gameId, "showdown");
+    await this.resolveShowdown(gameId);
   }
 
   async resetHand(gameId: number): Promise<void> {
@@ -142,11 +192,28 @@ export class PokerGameService {
       bigBlindSeat: turnState.bigBlindSeat,
       handId: turnState.handId,
     });
-    await this.setStage(gameId, "waiting");
+    const gameState = await this.repository.getGameState(gameId);
+    await this.repository.setGameState(gameId, {
+      ...gameState,
+      stage: "waiting",
+      pot: 0,
+      currentBet: 0,
+      minRaise: 0,
+      lastAggressorSeat: null,
+      lastWinners: [],
+    });
   }
 
   async showGame(gameId: number): Promise<{
-    players: Array<{ id: number; name: string; seat: number; cards: string[] | null }>;
+    players: Array<{
+      id: number;
+      name: string;
+      seat: number;
+      cards: string[] | null;
+      chips: number;
+      currentBet: number;
+      status: "active" | "folded";
+    }>;
     deckCount: number;
     community: string[];
     stage: GameStage;
@@ -154,12 +221,24 @@ export class PokerGameService {
     dealerSeat: number | null;
     smallBlindSeat: number | null;
     bigBlindSeat: number | null;
+    pot: number;
+    currentBet: number;
+    minRaise: number;
+    lastAggressorSeat: number | null;
+    lastWinners: number[];
+    handId: number;
   }> {
     const players = await this.repository.getPlayersWithHands(gameId);
     const deck = await this.repository.getDeck(gameId);
     const community = await this.repository.getCommunity(gameId);
-    const stage = await this.getStage(gameId);
+    const gameState = await this.repository.getGameState(gameId);
     const turnState = await this.repository.getTurnState(gameId);
+    const foldedPlayers = await this.getFoldedPlayerIds(gameId, turnState.handId);
+    const contributions = await this.getStageContributions(
+      gameId,
+      turnState.handId,
+      gameState.stage
+    );
 
     return {
       players: players.map((player) => ({
@@ -167,14 +246,23 @@ export class PokerGameService {
         name: player.name,
         seat: player.seat,
         cards: player.cards ? this.parseCardArray(player.cards, "player hand") : null,
+        chips: player.chips,
+        currentBet: contributions.get(player.id) ?? 0,
+        status: foldedPlayers.has(player.id) ? "folded" : "active",
       })),
       deckCount: deck ? deck.length : 0,
       community,
-      stage,
+      stage: gameState.stage,
       currentTurnSeat: turnState.currentTurnSeat,
       dealerSeat: turnState.dealerSeat,
       smallBlindSeat: turnState.smallBlindSeat,
       bigBlindSeat: turnState.bigBlindSeat,
+      pot: gameState.pot,
+      currentBet: gameState.currentBet,
+      minRaise: gameState.minRaise,
+      lastAggressorSeat: gameState.lastAggressorSeat,
+      lastWinners: gameState.lastWinners,
+      handId: turnState.handId,
     };
   }
 
@@ -196,16 +284,33 @@ export class PokerGameService {
     this.ensurePlayersReady(gameId, players.length);
     const nextState = this.computeNextTurnState(players, await this.repository.getTurnState(gameId));
     await this.repository.setTurnState(gameId, nextState);
-    await this.setStage(gameId, "waiting");
+    const game = await this.repository.getGame(gameId);
+    if (!game) {
+      throw new Error(`Game ${gameId} not found.`);
+    }
+    await this.repository.setGameState(gameId, {
+      stage: "waiting",
+      pot: 0,
+      currentBet: 0,
+      minRaise: game.bigBlind,
+      lastAggressorSeat: null,
+      lastWinners: [],
+    });
     return nextState;
   }
 
-  async recordPlayerAction(gameId: number, playerId: number, action: string): Promise<void> {
+  async recordPlayerAction(
+    gameId: number,
+    playerId: number,
+    action: BettingAction,
+    amount?: number
+  ): Promise<void> {
     const players = await this.repository.getPlayers(gameId);
     const player = players.find((entry) => entry.id === playerId);
     if (!player) {
       throw new Error(`Player ${playerId} not found in game ${gameId}.`);
     }
+
     const turnState = await this.repository.getTurnState(gameId);
     const currentSeat = turnState.currentTurnSeat;
     if (currentSeat === null) {
@@ -214,17 +319,115 @@ export class PokerGameService {
     if (player.seat !== currentSeat) {
       throw new Error(`It is not seat ${player.seat}'s turn.`);
     }
-    const stage = await this.getStage(gameId);
-    await this.repository.recordPlayerAction(gameId, playerId, action, stage, turnState.handId);
+
+    const gameState = await this.repository.getGameState(gameId);
+    if (gameState.stage === "waiting" || gameState.stage === "showdown") {
+      throw new Error(`Cannot act during ${gameState.stage} for game ${gameId}.`);
+    }
+    const game = await this.repository.getGame(gameId);
+    if (!game) {
+      throw new Error(`Game ${gameId} not found.`);
+    }
+
+    const stage = gameState.stage;
+    const playerContribution = await this.getPlayerStageContribution(
+      gameId,
+      turnState.handId,
+      stage,
+      playerId
+    );
     const activeSeats = await this.getActiveSeats(gameId, turnState.handId, players);
-    const nextSeat = this.nextTurnSeat(activeSeats, currentSeat);
-    await this.repository.setTurnState(gameId, {
-      ...turnState,
-      currentTurnSeat: nextSeat,
+    const validActions: BettingAction[] = ["fold", "check", "call", "bet", "raise"];
+    if (!validActions.includes(action)) {
+      throw new Error(`Unsupported action: ${action}`);
+    }
+
+    let pot = gameState.pot;
+    let currentBet = gameState.currentBet;
+    let minRaise = gameState.minRaise || game.bigBlind;
+    let lastAggressorSeat = gameState.lastAggressorSeat;
+    let actionAmount = 0;
+
+    if (action === "fold") {
+      actionAmount = 0;
+    } else if (action === "check") {
+      if (currentBet !== playerContribution) {
+        throw new Error("Cannot check when a bet is outstanding.");
+      }
+    } else if (action === "call") {
+      const callAmount = currentBet - playerContribution;
+      if (callAmount < 0) {
+        throw new Error("Call amount cannot be negative.");
+      }
+      if (amount !== undefined && amount !== callAmount) {
+        throw new Error("Call amount does not match the required bet.");
+      }
+      actionAmount = callAmount;
+    } else if (action === "bet") {
+      if (currentBet > 0) {
+        throw new Error("Cannot bet after a bet has already been made.");
+      }
+      if (amount === undefined || !Number.isFinite(amount) || amount <= 0) {
+        throw new Error("Bet amount must be a positive number.");
+      }
+      if (amount < minRaise) {
+        throw new Error(`Bet must be at least ${minRaise}.`);
+      }
+      actionAmount = amount;
+      currentBet = amount;
+      minRaise = amount;
+      lastAggressorSeat = player.seat;
+    } else if (action === "raise") {
+      if (currentBet <= 0) {
+        throw new Error("Cannot raise when there is no bet.");
+      }
+      if (amount === undefined || !Number.isFinite(amount) || amount <= 0) {
+        throw new Error("Raise amount must be a positive number.");
+      }
+      if (amount < currentBet + minRaise) {
+        throw new Error(`Raise must be at least ${currentBet + minRaise}.`);
+      }
+      actionAmount = amount - playerContribution;
+      if (actionAmount <= 0) {
+        throw new Error("Raise amount must exceed the current bet.");
+      }
+      minRaise = amount - currentBet;
+      currentBet = amount;
+      lastAggressorSeat = player.seat;
+    }
+
+    if (actionAmount > 0) {
+      if (player.chips < actionAmount) {
+        throw new Error("Insufficient chips for this action.");
+      }
+      await this.repository.setPlayerChips(player.id, player.chips - actionAmount);
+      pot += actionAmount;
+    }
+
+    await this.repository.recordPlayerAction(
+      gameId,
+      playerId,
+      action,
+      actionAmount,
+      stage,
+      turnState.handId
+    );
+
+    await this.repository.setGameState(gameId, {
+      ...gameState,
+      pot,
+      currentBet,
+      minRaise,
+      lastAggressorSeat,
     });
 
-    if (activeSeats.length <= 1) {
-      await this.showDown(gameId);
+    const updatedActiveSeats = await this.getActiveSeats(gameId, turnState.handId, players);
+    const nextSeat = this.nextTurnSeat(updatedActiveSeats, currentSeat);
+    const nextTurnState = { ...turnState, currentTurnSeat: nextSeat };
+    await this.repository.setTurnState(gameId, nextTurnState);
+
+    if (updatedActiveSeats.length <= 1) {
+      await this.resolveShowdown(gameId);
       return;
     }
 
@@ -232,7 +435,8 @@ export class PokerGameService {
       gameId,
       turnState.handId,
       stage,
-      activeSeats
+      updatedActiveSeats,
+      nextTurnState
     );
     if (roundComplete) {
       await this.advanceStageAfterBetting(gameId, stage);
@@ -256,11 +460,13 @@ export class PokerGameService {
   }
 
   private async getStage(gameId: number): Promise<GameStage> {
-    return this.repository.getStage(gameId);
+    const state = await this.repository.getGameState(gameId);
+    return state.stage;
   }
 
   private async setStage(gameId: number, stage: GameStage): Promise<void> {
-    await this.repository.setStage(gameId, stage);
+    const state = await this.repository.getGameState(gameId);
+    await this.repository.setGameState(gameId, { ...state, stage });
   }
 
   private buildDeck(): string[] {
@@ -396,13 +602,9 @@ export class PokerGameService {
     handId: number,
     players: PlayerRecord[]
   ): Promise<number[]> {
-    const actions = await this.repository.listPlayerActions(gameId, handId);
-    const latestByPlayer = new Map<number, string>();
-    for (const action of actions) {
-      latestByPlayer.set(action.playerId, action.action);
-    }
+    const foldedPlayers = await this.getFoldedPlayerIds(gameId, handId);
     return players
-      .filter((player) => latestByPlayer.get(player.id) !== "fold")
+      .filter((player) => !foldedPlayers.has(player.id))
       .map((player) => player.seat)
       .sort((a, b) => a - b);
   }
@@ -411,28 +613,38 @@ export class PokerGameService {
     gameId: number,
     handId: number,
     stage: GameStage,
-    activeSeats: number[]
+    activeSeats: number[],
+    turnState: TurnState
   ): Promise<boolean> {
     if (activeSeats.length <= 1) {
       return true;
     }
-    const actions = await this.repository.listPlayerActions(gameId, handId);
+    const gameState = await this.repository.getGameState(gameId);
+    const contributions = await this.getStageContributions(gameId, handId, stage);
     const players = await this.repository.getPlayers(gameId);
-    const playerById = new Map(players.map((entry) => [entry.id, entry]));
-    const latestBySeat = new Map<number, string>();
-    for (const action of actions) {
-      if (action.stage !== stage) {
-        continue;
-      }
-      const player = playerById.get(action.playerId);
-      if (player) {
-        latestBySeat.set(player.seat, action.action);
+    const seatByPlayer = new Map(players.map((entry) => [entry.id, entry.seat]));
+    const contributionBySeat = new Map<number, number>();
+    for (const [playerId, amount] of contributions.entries()) {
+      const seat = seatByPlayer.get(playerId);
+      if (seat !== undefined) {
+        contributionBySeat.set(seat, amount);
       }
     }
-    return activeSeats.every((seat) => {
-      const lastAction = latestBySeat.get(seat);
-      return lastAction === "check" || lastAction === "call" || lastAction === "fold";
-    });
+    const allMatched = activeSeats.every(
+      (seat) => (contributionBySeat.get(seat) ?? 0) === gameState.currentBet
+    );
+    if (!allMatched) {
+      return false;
+    }
+    const firstSeat = this.firstActionSeat(stage, turnState, players, activeSeats);
+    const actedSeats = await this.getSeatsActedThisStage(gameId, handId, stage, seatByPlayer);
+    const everyoneActed = activeSeats.every((seat) => actedSeats.has(seat));
+
+    if (gameState.lastAggressorSeat === null) {
+      return everyoneActed && (turnState.currentTurnSeat === firstSeat || firstSeat === null);
+    }
+
+    return turnState.currentTurnSeat === gameState.lastAggressorSeat;
   }
 
   private async advanceStageAfterBetting(gameId: number, stage: GameStage): Promise<void> {
@@ -449,7 +661,7 @@ export class PokerGameService {
       return;
     }
     if (stage === "river") {
-      await this.showDown(gameId);
+      await this.resolveShowdown(gameId);
       return;
     }
   }
@@ -479,5 +691,227 @@ export class PokerGameService {
       return this.nextSeat(seats, turnState.bigBlindSeat);
     }
     return this.nextSeat(seats, turnState.dealerSeat);
+  }
+
+  private async getFoldedPlayerIds(gameId: number, handId: number): Promise<Set<number>> {
+    const actions = await this.repository.listPlayerActions(gameId, handId);
+    const latestByPlayer = new Map<number, string>();
+    for (const action of actions) {
+      latestByPlayer.set(action.playerId, action.action);
+    }
+    const folded = new Set<number>();
+    for (const [playerId, action] of latestByPlayer.entries()) {
+      if (action === "fold") {
+        folded.add(playerId);
+      }
+    }
+    return folded;
+  }
+
+  private async getStageContributions(
+    gameId: number,
+    handId: number,
+    stage: GameStage
+  ): Promise<Map<number, number>> {
+    const actions = await this.repository.listPlayerActions(gameId, handId);
+    const totals = new Map<number, number>();
+    for (const action of actions) {
+      if (action.stage !== stage) {
+        continue;
+      }
+      totals.set(action.playerId, (totals.get(action.playerId) ?? 0) + action.amount);
+    }
+    return totals;
+  }
+
+  private async getPlayerStageContribution(
+    gameId: number,
+    handId: number,
+    stage: GameStage,
+    playerId: number
+  ): Promise<number> {
+    const totals = await this.getStageContributions(gameId, handId, stage);
+    return totals.get(playerId) ?? 0;
+  }
+
+  private async getSeatsActedThisStage(
+    gameId: number,
+    handId: number,
+    stage: GameStage,
+    seatByPlayer: Map<number, number>
+  ): Promise<Set<number>> {
+    const actions = await this.repository.listPlayerActions(gameId, handId);
+    const seats = new Set<number>();
+    const ignored = new Set(["ante", "small_blind", "big_blind"]);
+    for (const action of actions) {
+      if (action.stage !== stage) {
+        continue;
+      }
+      if (ignored.has(action.action)) {
+        continue;
+      }
+      const seat = seatByPlayer.get(action.playerId);
+      if (seat !== undefined) {
+        seats.add(seat);
+      }
+    }
+    return seats;
+  }
+
+  private async resetBettingRound(gameId: number, stage: GameStage): Promise<void> {
+    const game = await this.repository.getGame(gameId);
+    if (!game) {
+      throw new Error(`Game ${gameId} not found.`);
+    }
+    const state = await this.repository.getGameState(gameId);
+    await this.repository.setGameState(gameId, {
+      ...state,
+      stage,
+      currentBet: 0,
+      minRaise: game.bigBlind,
+      lastAggressorSeat: null,
+    });
+  }
+
+  private async postForcedBets(
+    gameId: number,
+    players: PlayerRecord[],
+    turnState: TurnState,
+    game: { smallBlind: number; bigBlind: number; ante: number }
+  ): Promise<void> {
+    const state = await this.repository.getGameState(gameId);
+    let pot = state.pot;
+    const chipsByPlayer = new Map(players.map((player) => [player.id, player.chips]));
+
+    if (game.ante > 0) {
+      for (const player of players) {
+        const chips = chipsByPlayer.get(player.id) ?? 0;
+        if (chips < game.ante) {
+          throw new Error("Insufficient chips to post ante.");
+        }
+        const remaining = chips - game.ante;
+        chipsByPlayer.set(player.id, remaining);
+        await this.repository.setPlayerChips(player.id, remaining);
+        await this.repository.recordPlayerAction(
+          gameId,
+          player.id,
+          "ante",
+          game.ante,
+          "preflop",
+          turnState.handId
+        );
+        pot += game.ante;
+      }
+    }
+
+    const seatToPlayer = new Map(players.map((player) => [player.seat, player]));
+    const smallBlindPlayer = turnState.smallBlindSeat
+      ? seatToPlayer.get(turnState.smallBlindSeat)
+      : null;
+    const bigBlindPlayer = turnState.bigBlindSeat
+      ? seatToPlayer.get(turnState.bigBlindSeat)
+      : null;
+
+    if (smallBlindPlayer && game.smallBlind > 0) {
+      const chips = chipsByPlayer.get(smallBlindPlayer.id) ?? 0;
+      if (chips < game.smallBlind) {
+        throw new Error("Insufficient chips to post small blind.");
+      }
+      const remaining = chips - game.smallBlind;
+      chipsByPlayer.set(smallBlindPlayer.id, remaining);
+      await this.repository.setPlayerChips(smallBlindPlayer.id, remaining);
+      await this.repository.recordPlayerAction(
+        gameId,
+        smallBlindPlayer.id,
+        "small_blind",
+        game.smallBlind,
+        "preflop",
+        turnState.handId
+      );
+      pot += game.smallBlind;
+    }
+
+    if (bigBlindPlayer && game.bigBlind > 0) {
+      const chips = chipsByPlayer.get(bigBlindPlayer.id) ?? 0;
+      if (chips < game.bigBlind) {
+        throw new Error("Insufficient chips to post big blind.");
+      }
+      const remaining = chips - game.bigBlind;
+      chipsByPlayer.set(bigBlindPlayer.id, remaining);
+      await this.repository.setPlayerChips(bigBlindPlayer.id, remaining);
+      await this.repository.recordPlayerAction(
+        gameId,
+        bigBlindPlayer.id,
+        "big_blind",
+        game.bigBlind,
+        "preflop",
+        turnState.handId
+      );
+      pot += game.bigBlind;
+    }
+
+    await this.repository.setGameState(gameId, {
+      ...state,
+      pot,
+      currentBet: game.bigBlind,
+      minRaise: game.bigBlind,
+      lastAggressorSeat: null,
+    });
+  }
+
+  private async resolveShowdown(gameId: number): Promise<void> {
+    const gameState = await this.repository.getGameState(gameId);
+    const turnState = await this.repository.getTurnState(gameId);
+    const players = await this.repository.getPlayersWithHands(gameId);
+    const community = await this.repository.getCommunity(gameId);
+    const folded = await this.getFoldedPlayerIds(gameId, turnState.handId);
+    const activePlayers = players.filter((player) => !folded.has(player.id));
+
+    if (activePlayers.length === 0) {
+      await this.repository.setGameState(gameId, { ...gameState, stage: "showdown" });
+      return;
+    }
+
+    let winners: number[] = [];
+    if (activePlayers.length === 1) {
+      winners = [activePlayers[0].id];
+    } else {
+      const evaluated = activePlayers.map((player) => {
+        const cards = player.cards ? this.parseCardArray(player.cards, "player hand") : [];
+        const hand = evaluateBestHand([...cards, ...community]);
+        return { playerId: player.id, hand };
+      });
+      evaluated.sort((a, b) => compareHands(b.hand, a.hand));
+      const best = evaluated[0];
+      winners = evaluated
+        .filter((entry) => compareHands(entry.hand, best.hand) === 0)
+        .map((entry) => entry.playerId);
+    }
+
+    if (winners.length > 0 && gameState.pot > 0) {
+      const share = Math.floor(gameState.pot / winners.length);
+      let remainder = gameState.pot - share * winners.length;
+      for (const winnerId of winners) {
+        const player = players.find((entry) => entry.id === winnerId);
+        if (!player) {
+          continue;
+        }
+        const bonus = remainder > 0 ? 1 : 0;
+        remainder -= bonus;
+        await this.repository.setPlayerChips(player.id, player.chips + share + bonus);
+      }
+    }
+
+    await this.repository.setGameState(gameId, {
+      ...gameState,
+      stage: "showdown",
+      pot: 0,
+      currentBet: 0,
+      minRaise: 0,
+      lastAggressorSeat: null,
+      lastWinners: winners,
+    });
+
+    await this.resetTurnForStage(gameId, "showdown");
   }
 }

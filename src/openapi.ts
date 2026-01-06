@@ -61,8 +61,11 @@ export function buildOpenApiSpec(baseUrl: string): OpenApiSpec {
             name: { type: "string" },
             seat: { type: "integer" },
             cards: { ...arraySchema({ type: "string" }), nullable: true },
+            chips: { type: "integer" },
+            currentBet: { type: "integer" },
+            status: { type: "string" },
           },
-          ["id", "name", "seat"]
+          ["id", "name", "seat", "chips", "currentBet", "status"]
         )
       ),
       deckCount: { type: "integer" },
@@ -72,6 +75,12 @@ export function buildOpenApiSpec(baseUrl: string): OpenApiSpec {
       dealerSeat: { type: "integer", nullable: true },
       smallBlindSeat: { type: "integer", nullable: true },
       bigBlindSeat: { type: "integer", nullable: true },
+      pot: { type: "integer" },
+      currentBet: { type: "integer" },
+      minRaise: { type: "integer" },
+      lastAggressorSeat: { type: "integer", nullable: true },
+      lastWinners: arraySchema({ type: "integer" }),
+      handId: { type: "integer" },
       isCreator: { type: "boolean" },
     },
     [
@@ -83,6 +92,12 @@ export function buildOpenApiSpec(baseUrl: string): OpenApiSpec {
       "dealerSeat",
       "smallBlindSeat",
       "bigBlindSeat",
+      "pot",
+      "currentBet",
+      "minRaise",
+      "lastAggressorSeat",
+      "lastWinners",
+      "handId",
       "isCreator",
     ]
   );
@@ -150,8 +165,12 @@ export function buildOpenApiSpec(baseUrl: string): OpenApiSpec {
                             id: { type: "integer" },
                             createdAt: { type: "string" },
                             createdBy: { type: "string", nullable: true },
+                            smallBlind: { type: "integer" },
+                            bigBlind: { type: "integer" },
+                            ante: { type: "integer" },
+                            startingStack: { type: "integer" },
                           },
-                          ["id", "createdAt", "createdBy"]
+                          ["id", "createdAt", "createdBy", "smallBlind", "bigBlind", "ante", "startingStack"]
                         )
                       ),
                     },
@@ -368,7 +387,13 @@ export function buildOpenApiSpec(baseUrl: string): OpenApiSpec {
             required: true,
             content: {
               "application/json": {
-                schema: objectSchema({ action: { type: "string" } }, ["action"]),
+                schema: objectSchema(
+                  {
+                    action: { type: "string" },
+                    amount: { type: "integer" },
+                  },
+                  ["action"]
+                ),
               },
             },
           },

@@ -3,6 +3,11 @@ export type GameStage = "waiting" | "preflop" | "flop" | "turn" | "river" | "sho
 export type GameSummary = {
   id: number;
   createdAt: string;
+  createdBy?: string | null;
+  smallBlind?: number;
+  bigBlind?: number;
+  ante?: number;
+  startingStack?: number;
 };
 
 export type PlayerState = {
@@ -10,6 +15,9 @@ export type PlayerState = {
   name: string;
   seat: number;
   cards: string[] | null;
+  chips: number;
+  currentBet: number;
+  status: "active" | "folded";
 };
 
 export type GameState = {
@@ -21,6 +29,12 @@ export type GameState = {
   dealerSeat: number | null;
   smallBlindSeat: number | null;
   bigBlindSeat: number | null;
+  pot: number;
+  currentBet: number;
+  minRaise: number;
+  lastAggressorSeat: number | null;
+  lastWinners: number[];
+  handId: number;
   isCreator: boolean;
 };
 

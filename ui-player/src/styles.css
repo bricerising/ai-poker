@@ -160,8 +160,38 @@ button:disabled {
   gap: 12px;
 }
 
+.bet-input {
+  min-width: 120px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid #29324b;
+  background: #0e1220;
+  color: #f9f6f2;
+}
+
 .muted {
   color: #9aa3b5;
+}
+
+.rules h3 {
+  margin: 16px 0 8px;
+}
+
+.rules h3:first-child {
+  margin-top: 0;
+}
+
+.rules p {
+  margin: 8px 0 0;
+}
+
+.rules ol {
+  margin: 8px 0 0 20px;
+  padding: 0;
+}
+
+.rules li {
+  margin-bottom: 8px;
 }
 
 @media (max-width: 720px) {

@@ -224,6 +224,27 @@ button:disabled {
   color: #9aa3b5;
 }
 
+.rules h3 {
+  margin: 16px 0 8px;
+}
+
+.rules h3:first-child {
+  margin-top: 0;
+}
+
+.rules p {
+  margin: 8px 0 0;
+}
+
+.rules ol {
+  margin: 8px 0 0 20px;
+  padding: 0;
+}
+
+.rules li {
+  margin-bottom: 8px;
+}
+
 @media (max-width: 720px) {
   .app {
     padding: 20px;

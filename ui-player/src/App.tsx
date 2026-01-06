@@ -12,6 +12,7 @@ import {
   setAccessToken,
   type GameState,
 } from "./api";
+import { HAND_RANKINGS, RULE_SECTIONS } from "./rules";
 import { initAuth } from "./auth";
 
 type Status = { tone: "idle" | "error" | "success"; message: string };
@@ -25,6 +26,12 @@ const EMPTY_GAME: GameState = {
   dealerSeat: null,
   smallBlindSeat: null,
   bigBlindSeat: null,
+  pot: 0,
+  currentBet: 0,
+  minRaise: 0,
+  lastAggressorSeat: null,
+  lastWinners: [],
+  handId: 0,
   isCreator: false,
 };
 
@@ -39,6 +46,7 @@ export default function App() {
   const [authName, setAuthName] = useState<string | null>(null);
   const [authClient, setAuthClient] = useState<KeycloakInstance | null>(null);
   const [isBusy, setIsBusy] = useState(false);
+  const [betAmount, setBetAmount] = useState("");
 
   const gameId = useMemo(() => Number(gameIdInput), [gameIdInput]);
   const playerState = useMemo(() => {
@@ -50,6 +58,14 @@ export default function App() {
 
   const isTurn = playerState?.seat === gameState.currentTurnSeat;
   const isDealer = playerState?.seat === gameState.dealerSeat;
+  const playerContribution = playerState?.currentBet ?? 0;
+  const callAmount = Math.max(0, gameState.currentBet - playerContribution);
+  const canBet = isTurn && gameState.currentBet === 0;
+  const canRaise = isTurn && gameState.currentBet > 0;
+  const minActionAmount =
+    gameState.currentBet > 0
+      ? gameState.currentBet + gameState.minRaise
+      : Math.max(gameState.minRaise, 1);
 
   useEffect(() => {
     void initialize();
@@ -238,20 +254,34 @@ export default function App() {
     await handleLoadGame(gameId);
   }
 
-  async function handleAction(action: string): Promise<void> {
+  async function handleAction(action: string, amount?: number): Promise<void> {
     if (!Number.isFinite(gameId) || !playerId) {
       setStatus({ tone: "error", message: "Join a game first." });
       return;
     }
     setIsBusy(true);
-    const result = await recordAction(gameId, playerId, action);
+    const result = await recordAction(gameId, playerId, action, amount);
     setIsBusy(false);
     if (!result.ok) {
       setStatus({ tone: "error", message: result.error });
       return;
     }
     setStatus({ tone: "success", message: `Action sent: ${action}.` });
+    setBetAmount("");
     await handleLoadGame();
+  }
+
+  async function handleBet(action: "bet" | "raise"): Promise<void> {
+    const parsed = Number(betAmount);
+    if (!Number.isFinite(parsed) || parsed <= 0) {
+      setStatus({ tone: "error", message: "Enter a valid bet amount." });
+      return;
+    }
+    if (parsed < minActionAmount) {
+      setStatus({ tone: "error", message: `Minimum is ${minActionAmount}.` });
+      return;
+    }
+    await handleAction(action, parsed);
   }
 
   async function handleDealFlow(
@@ -358,6 +388,22 @@ export default function App() {
             <p>{gameState.currentTurnSeat ? `Seat ${gameState.currentTurnSeat}` : "Waiting"}</p>
           </div>
           <div>
+            <strong>Your Chips</strong>
+            <p>{playerState ? playerState.chips : "0"}</p>
+          </div>
+          <div>
+            <strong>Your Bet</strong>
+            <p>{playerState ? playerState.currentBet : 0}</p>
+          </div>
+          <div>
+            <strong>Pot</strong>
+            <p>{gameState.pot}</p>
+          </div>
+          <div>
+            <strong>Current Bet</strong>
+            <p>{gameState.currentBet}</p>
+          </div>
+          <div>
             <strong>Dealer</strong>
             <p>{gameState.dealerSeat ? `Seat ${gameState.dealerSeat}` : "Unassigned"}</p>
           </div>
@@ -396,16 +442,41 @@ export default function App() {
           <p className="muted">{isTurn ? "Your turn" : "Waiting for your turn"}</p>
         </div>
         <div className="actions">
-          <button onClick={() => handleAction("check")} disabled={!isTurn || isBusy}>
+          <button
+            onClick={() => handleAction("check")}
+            disabled={!isTurn || isBusy || gameState.currentBet !== playerContribution}
+          >
             Check
           </button>
           <button onClick={() => handleAction("call")} disabled={!isTurn || isBusy}>
-            Call
+            Call {callAmount > 0 ? `(${callAmount})` : ""}
           </button>
           <button onClick={() => handleAction("fold")} disabled={!isTurn || isBusy}>
             Fold
           </button>
+          <input
+            className="bet-input"
+            value={betAmount}
+            onChange={(event) => setBetAmount(event.target.value)}
+            placeholder={`Min ${minActionAmount}`}
+            disabled={!isTurn || isBusy}
+          />
+          <button onClick={() => handleBet("bet")} disabled={!canBet || isBusy}>
+            Bet
+          </button>
+          <button onClick={() => handleBet("raise")} disabled={!canRaise || isBusy}>
+            Raise
+          </button>
         </div>
+        {gameState.stage === "showdown" && gameState.lastWinners.length > 0 ? (
+          <p className="muted">
+            Winner seat(s):{" "}
+            {gameState.lastWinners
+              .map((winnerId) => gameState.players.find((player) => player.id === winnerId)?.seat)
+              .filter((seat) => seat)
+              .join(", ")}
+          </p>
+        ) : null}
       </section>
 
       <section className="panel">
@@ -437,6 +508,31 @@ export default function App() {
           <button onClick={() => handleDealFlow("Reset", reset)} disabled={!isDealer || isBusy}>
             Reset
           </button>
+        </div>
+      </section>
+
+      <section className="panel">
+        <div className="panel__header">
+          <h2>Texas Hold'em Rules</h2>
+          <p className="muted">Standard 52-card deck, no wild cards.</p>
+        </div>
+        <div className="rules">
+          <h3>Poker Hands</h3>
+          <ol>
+            {HAND_RANKINGS.map((hand) => (
+              <li key={hand.name}>
+                <strong>{hand.name}</strong> - {hand.description}
+              </li>
+            ))}
+          </ol>
+          {RULE_SECTIONS.map((section) => (
+            <div key={section.title}>
+              <h3>{section.title}</h3>
+              {section.paragraphs.map((paragraph) => (
+                <p key={paragraph}>{paragraph}</p>
+              ))}
+            </div>
+          ))}
         </div>
       </section>
     </div>

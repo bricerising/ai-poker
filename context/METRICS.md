@@ -53,7 +53,7 @@ Attributes:
 - `outcome` — `success` or `error`.
 - `stage` — resulting stage for deal-related actions (`preflop`, `flop`, `turn`, `river`, `showdown`, `waiting`), when available.
 - `error_type` — `validation`, `auth`, or `exception` for failed actions, when available.
-- `player_action` — action submitted by a player (e.g., `check`, `call`, `fold`), when available.
+- `player_action` — action submitted by a player (e.g., `check`, `call`, `fold`, `bet`, `raise`), when available.
 
 ### poker.game.action.duration (histogram, ms)
 

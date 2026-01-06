@@ -1,15 +1,33 @@
 import type { PokerDb } from "./db";
 import type {
+  CreateGameOptions,
   GameRecord,
   GameRepository,
   GameStage,
+  GameState,
+  PlayerActionRecord,
   PlayerRecord,
   PlayerWithCards,
   TurnState,
 } from "./repository";
 
-type DbGameRow = { id: number; created_at: string; created_by: string | null };
-type DbPlayerRow = { id: number; game_id: number; name: string; seat: number; auth_subject: string | null };
+type DbGameRow = {
+  id: number;
+  created_at: string;
+  created_by: string | null;
+  small_blind: number;
+  big_blind: number;
+  ante: number;
+  starting_stack: number;
+};
+type DbPlayerRow = {
+  id: number;
+  game_id: number;
+  name: string;
+  seat: number;
+  auth_subject: string | null;
+  chips: number;
+};
 type DbCardsRow = { cards: string };
 
 export class SqliteGameRepository implements GameRepository {
@@ -19,30 +37,71 @@ export class SqliteGameRepository implements GameRepository {
     await this.db.initSchema();
   }
 
-  async createGame(createdBy?: string | null): Promise<GameRecord> {
+  async createGame(options: CreateGameOptions): Promise<GameRecord> {
     const createdAt = new Date().toISOString();
-    const result = await this.db.run("INSERT INTO games (created_at, created_by) VALUES (?, ?)", [
-      createdAt,
-      createdBy ?? null,
-    ]);
+    const result = await this.db.run(
+      "INSERT INTO games (created_at, created_by, small_blind, big_blind, ante, starting_stack) VALUES (?, ?, ?, ?, ?, ?)",
+      [
+        createdAt,
+        options.createdBy ?? null,
+        options.smallBlind,
+        options.bigBlind,
+        options.ante,
+        options.startingStack,
+      ]
+    );
     const gameId = result.lastID;
     await this.db.run("INSERT INTO community (game_id, cards) VALUES (?, ?)", [
       gameId,
       JSON.stringify([]),
     ]);
-    await this.db.run("INSERT INTO game_state (game_id, stage) VALUES (?, ?)", [gameId, "waiting"]);
-    return { id: gameId, createdAt, createdBy: createdBy ?? null };
+    await this.db.run(
+      "INSERT INTO game_state (game_id, stage, pot, current_bet, min_raise, last_aggressor_seat, last_winners) VALUES (?, ?, ?, ?, ?, ?, ?)",
+      [gameId, "waiting", 0, 0, 0, null, JSON.stringify([])]
+    );
+    return {
+      id: gameId,
+      createdAt,
+      createdBy: options.createdBy ?? null,
+      smallBlind: options.smallBlind,
+      bigBlind: options.bigBlind,
+      ante: options.ante,
+      startingStack: options.startingStack,
+    };
   }
 
   async listGames(): Promise<GameRecord[]> {
     const games = await this.db.all<DbGameRow>(
-      "SELECT id, created_at, created_by FROM games ORDER BY id DESC"
+      "SELECT id, created_at, created_by, small_blind, big_blind, ante, starting_stack FROM games ORDER BY id DESC"
     );
     return games.map((game) => ({
       id: game.id,
       createdAt: game.created_at,
       createdBy: game.created_by ?? null,
+      smallBlind: game.small_blind,
+      bigBlind: game.big_blind,
+      ante: game.ante,
+      startingStack: game.starting_stack,
     }));
+  }
+
+  async getGame(gameId: number): Promise<GameRecord | null> {
+    const row = await this.db.get<DbGameRow>(
+      "SELECT id, created_at, created_by, small_blind, big_blind, ante, starting_stack FROM games WHERE id = ?",
+      [gameId]
+    );
+    if (!row) {
+      return null;
+    }
+    return {
+      id: row.id,
+      createdAt: row.created_at,
+      createdBy: row.created_by ?? null,
+      smallBlind: row.small_blind,
+      bigBlind: row.big_blind,
+      ante: row.ante,
+      startingStack: row.starting_stack,
+    };
   }
 
   async getGameCreator(gameId: number): Promise<string | null> {
@@ -59,7 +118,7 @@ export class SqliteGameRepository implements GameRepository {
 
   async getPlayers(gameId: number): Promise<PlayerRecord[]> {
     const rows = await this.db.all<DbPlayerRow>(
-      "SELECT id, game_id, name, seat, auth_subject FROM players WHERE game_id = ? ORDER BY seat ASC",
+      "SELECT id, game_id, name, seat, auth_subject, chips FROM players WHERE game_id = ? ORDER BY seat ASC",
       [gameId]
     );
     return rows.map((row) => ({
@@ -68,20 +127,31 @@ export class SqliteGameRepository implements GameRepository {
       name: row.name,
       seat: row.seat,
       authSubject: row.auth_subject ?? null,
+      chips: row.chips,
     }));
   }
 
-  async addPlayer(gameId: number, name: string, seat: number, authSubject?: string | null): Promise<number> {
+  async addPlayer(
+    gameId: number,
+    name: string,
+    seat: number,
+    chips: number,
+    authSubject?: string | null
+  ): Promise<number> {
     const result = await this.db.run(
-      "INSERT INTO players (game_id, name, seat, auth_subject) VALUES (?, ?, ?, ?)",
-      [gameId, name, seat, authSubject ?? null]
+      "INSERT INTO players (game_id, name, seat, auth_subject, chips) VALUES (?, ?, ?, ?, ?)",
+      [gameId, name, seat, authSubject ?? null, chips]
     );
     return result.lastID;
   }
 
+  async setPlayerChips(playerId: number, chips: number): Promise<void> {
+    await this.db.run("UPDATE players SET chips = ? WHERE id = ?", [chips, playerId]);
+  }
+
   async getPlayerByAuthSubject(gameId: number, authSubject: string): Promise<PlayerRecord | null> {
     const row = await this.db.get<DbPlayerRow>(
-      "SELECT id, game_id, name, seat, auth_subject FROM players WHERE game_id = ? AND auth_subject = ?",
+      "SELECT id, game_id, name, seat, auth_subject, chips FROM players WHERE game_id = ? AND auth_subject = ?",
       [gameId, authSubject]
     );
     if (!row) {
@@ -93,6 +163,7 @@ export class SqliteGameRepository implements GameRepository {
       name: row.name,
       seat: row.seat,
       authSubject: row.auth_subject ?? null,
+      chips: row.chips,
     };
   }
 
@@ -137,26 +208,53 @@ export class SqliteGameRepository implements GameRepository {
     return row ? this.parseCardArray(row.cards, "community") : [];
   }
 
-  async getStage(gameId: number): Promise<GameStage> {
-    const row = await this.db.get<{ stage: GameStage }>(
-      "SELECT stage FROM game_state WHERE game_id = ?",
+  async getGameState(gameId: number): Promise<GameState> {
+    const row = await this.db.get<{
+      stage: GameStage;
+      pot: number;
+      current_bet: number;
+      min_raise: number;
+      last_aggressor_seat: number | null;
+      last_winners: string;
+    }>(
+      "SELECT stage, pot, current_bet, min_raise, last_aggressor_seat, last_winners FROM game_state WHERE game_id = ?",
       [gameId]
     );
     if (!row) {
-      await this.db.run("INSERT OR IGNORE INTO game_state (game_id, stage) VALUES (?, ?)", [
-        gameId,
-        "waiting",
-      ]);
-      return "waiting";
+      const fallback: GameState = {
+        stage: "waiting",
+        pot: 0,
+        currentBet: 0,
+        minRaise: 0,
+        lastAggressorSeat: null,
+        lastWinners: [],
+      };
+      await this.setGameState(gameId, fallback);
+      return fallback;
     }
-    return row.stage;
+    return {
+      stage: row.stage,
+      pot: row.pot ?? 0,
+      currentBet: row.current_bet ?? 0,
+      minRaise: row.min_raise ?? 0,
+      lastAggressorSeat: row.last_aggressor_seat ?? null,
+      lastWinners: this.parseNumberArray(row.last_winners ?? "[]", "last winners"),
+    };
   }
 
-  async setStage(gameId: number, stage: GameStage): Promise<void> {
-    await this.db.run("INSERT OR REPLACE INTO game_state (game_id, stage) VALUES (?, ?)", [
-      gameId,
-      stage,
-    ]);
+  async setGameState(gameId: number, state: GameState): Promise<void> {
+    await this.db.run(
+      "INSERT OR REPLACE INTO game_state (game_id, stage, pot, current_bet, min_raise, last_aggressor_seat, last_winners) VALUES (?, ?, ?, ?, ?, ?, ?)",
+      [
+        gameId,
+        state.stage,
+        state.pot,
+        state.currentBet,
+        state.minRaise,
+        state.lastAggressorSeat,
+        JSON.stringify(state.lastWinners),
+      ]
+    );
   }
 
   async getTurnState(gameId: number): Promise<TurnState> {
@@ -206,46 +304,58 @@ export class SqliteGameRepository implements GameRepository {
     gameId: number,
     playerId: number,
     action: string,
+    amount: number,
     stage: GameStage,
     handId: number
   ): Promise<void> {
     const createdAt = new Date().toISOString();
     await this.db.run(
-      "INSERT INTO player_actions (game_id, player_id, action, stage, hand_id, created_at) VALUES (?, ?, ?, ?, ?, ?)",
-      [gameId, playerId, action, stage, handId, createdAt]
+      "INSERT INTO player_actions (game_id, player_id, action, amount, stage, hand_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+      [gameId, playerId, action, amount, stage, handId, createdAt]
     );
   }
 
-  async listPlayerActions(
-    gameId: number,
-    handId: number
-  ): Promise<Array<{ playerId: number; action: string; stage: GameStage; createdAt: string }>> {
+  async listPlayerActions(gameId: number, handId: number): Promise<PlayerActionRecord[]> {
     const rows = await this.db.all<{
       player_id: number;
       action: string;
+      amount: number;
       stage: GameStage;
       created_at: string;
     }>(
-      "SELECT player_id, action, stage, created_at FROM player_actions WHERE game_id = ? AND hand_id = ? ORDER BY created_at ASC, id ASC",
+      "SELECT player_id, action, amount, stage, created_at FROM player_actions WHERE game_id = ? AND hand_id = ? ORDER BY created_at ASC, id ASC",
       [gameId, handId]
     );
     return rows.map((row) => ({
       playerId: row.player_id,
       action: row.action,
+      amount: row.amount ?? 0,
       stage: row.stage,
       createdAt: row.created_at,
     }));
   }
   async getPlayersWithHands(gameId: number): Promise<PlayerWithCards[]> {
-    const rows = await this.db.all<{ id: number; name: string; seat: number; cards: string | null }>(
-      `SELECT players.id, players.name, players.seat, hands.cards
+    const rows = await this.db.all<{
+      id: number;
+      name: string;
+      seat: number;
+      cards: string | null;
+      chips: number;
+    }>(
+      `SELECT players.id, players.name, players.seat, players.chips, hands.cards
        FROM players
        LEFT JOIN hands ON hands.player_id = players.id
        WHERE players.game_id = ?
        ORDER BY players.seat ASC`,
       [gameId]
     );
-    return rows.map((row) => ({ id: row.id, name: row.name, seat: row.seat, cards: row.cards }));
+    return rows.map((row) => ({
+      id: row.id,
+      name: row.name,
+      seat: row.seat,
+      cards: row.cards,
+      chips: row.chips,
+    }));
   }
 
   private parseCardArray(raw: string, context: string): string[] {
@@ -257,6 +367,19 @@ export class SqliteGameRepository implements GameRepository {
       return parsed;
     } catch (err) {
       const message = err instanceof Error ? err.message : "Invalid card data.";
+      throw new Error(`Failed to parse ${context}: ${message}`);
+    }
+  }
+
+  private parseNumberArray(raw: string, context: string): number[] {
+    try {
+      const parsed = JSON.parse(raw);
+      if (!Array.isArray(parsed) || !parsed.every((value) => Number.isFinite(value))) {
+        throw new Error("Values must be numbers.");
+      }
+      return parsed.map((value) => Number(value));
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Invalid data.";
       throw new Error(`Failed to parse ${context}: ${message}`);
     }
   }

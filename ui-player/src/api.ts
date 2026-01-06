@@ -5,6 +5,9 @@ export type PlayerState = {
   name: string;
   seat: number;
   cards: string[] | null;
+  chips: number;
+  currentBet: number;
+  status: "active" | "folded";
 };
 
 export type GameState = {
@@ -16,6 +19,12 @@ export type GameState = {
   dealerSeat: number | null;
   smallBlindSeat: number | null;
   bigBlindSeat: number | null;
+  pot: number;
+  currentBet: number;
+  minRaise: number;
+  lastAggressorSeat: number | null;
+  lastWinners: number[];
+  handId: number;
   isCreator: boolean;
 };
 
@@ -90,11 +99,12 @@ export async function addPlayer(
 export async function recordAction(
   gameId: number,
   playerId: number,
-  action: string
+  action: string,
+  amount?: number
 ): Promise<ApiResult<Record<string, never>>> {
   return requestJson<Record<string, never>>(`/games/${gameId}/players/${playerId}/action`, {
     method: "POST",
-    body: JSON.stringify({ action }),
+    body: JSON.stringify({ action, amount }),
   });
 }
 

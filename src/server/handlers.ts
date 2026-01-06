@@ -247,12 +247,12 @@ export async function handlePlayerAction(
   if (!parsed) {
     return {
       status: 400,
-      body: { ok: false, error: "Action must be one of check, call, fold." },
+      body: { ok: false, error: "Action must be one of check, call, fold, bet, raise." },
       outcome: "error",
       errorType: "validation",
     };
   }
-  await context.service.recordPlayerAction(gameId, playerId, parsed.action);
+  await context.service.recordPlayerAction(gameId, playerId, parsed.action, parsed.amount);
   return {
     status: 200,
     body: { ok: true },

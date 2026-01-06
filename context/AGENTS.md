@@ -7,6 +7,7 @@ This repository contains a TypeScript Texas Hold'em engine with local SQLite sta
 - `src/` holds TypeScript source code.
 - `src/db.ts` wraps SQLite access and schema setup.
 - `src/poker.ts` contains game logic (deck, dealing, state updates).
+- `src/hand-evaluator.ts` ranks 5-card hands from the 7-card pool.
 - `src/index.ts` exposes a simple CLI for creating games and dealing hands.
 - `src/server/index.ts` provides the HTTP API; reusable handlers live in `src/server/`.
 - `src/openapi.ts` generates the OpenAPI spec for the HTTP API.
@@ -78,7 +79,9 @@ Add formatting or lint tooling before broad refactors to keep diffs stable.
 - Keycloak is the identity provider; `AUTH_ENABLED` controls enforcement.
 - Demo users are defined in `keycloak/realm.json` (admin/admin, player1..8/poker).
 - Dealing is restricted to the current dealer; dealer/blinds rotate each hand, and stages auto-advance when betting completes.
+- Betting supports check/call/fold/bet/raise, tracks pot + per-round contributions, and uses blinds/antes from game config.
 - Player UI listens for live updates via `/games/{gameId}/stream` (SSE).
+- The engine uses a standard 52-card deck with no wilds; hand rankings follow Texas Hold'em rules.
 
 ## Runtime Behavior
 

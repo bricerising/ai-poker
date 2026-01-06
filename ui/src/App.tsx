@@ -14,6 +14,7 @@ import {
   type GameState,
   type GameSummary,
 } from "./api";
+import { HAND_RANKINGS, RULE_SECTIONS } from "./rules";
 import type { KeycloakInstance } from "keycloak-js";
 import { initAuth } from "./auth";
 
@@ -28,6 +29,12 @@ const EMPTY_GAME: GameState = {
   dealerSeat: null,
   smallBlindSeat: null,
   bigBlindSeat: null,
+  pot: 0,
+  currentBet: 0,
+  minRaise: 0,
+  lastAggressorSeat: null,
+  lastWinners: [],
+  handId: 0,
   isCreator: false,
 };
 
@@ -364,6 +371,31 @@ export default function App() {
           <button onClick={handleReset} disabled={isBusy || !isAuthenticated}>
             Reset
           </button>
+        </div>
+      </section>
+
+      <section className="panel">
+        <div className="panel__header">
+          <h2>Texas Hold'em Rules</h2>
+          <p className="muted">Standard 52-card deck, no wild cards.</p>
+        </div>
+        <div className="rules">
+          <h3>Poker Hands</h3>
+          <ol>
+            {HAND_RANKINGS.map((hand) => (
+              <li key={hand.name}>
+                <strong>{hand.name}</strong> - {hand.description}
+              </li>
+            ))}
+          </ol>
+          {RULE_SECTIONS.map((section) => (
+            <div key={section.title}>
+              <h3>{section.title}</h3>
+              {section.paragraphs.map((paragraph) => (
+                <p key={paragraph}>{paragraph}</p>
+              ))}
+            </div>
+          ))}
         </div>
       </section>
     </div>
