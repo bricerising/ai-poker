@@ -22,7 +22,7 @@ services:
       - ./package-lock.json:/app/package-lock.json:ro
       - poker-node-modules:/app/node_modules
       - poker-data:/data
-    command: ["sh", "-c", "npm ci --omit=dev && node dist/server.js"]
+    command: ["sh", "-c", "npm ci --omit=dev && node dist/server/index.js"]
     depends_on:
       - otel-collector
       - keycloak

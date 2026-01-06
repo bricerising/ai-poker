@@ -8,7 +8,7 @@ This repository contains a TypeScript Texas Hold'em engine with local SQLite sta
 - `src/db.ts` wraps SQLite access and schema setup.
 - `src/poker.ts` contains game logic (deck, dealing, state updates).
 - `src/index.ts` exposes a simple CLI for creating games and dealing hands.
-- `src/server.ts` provides the HTTP API used by the React client.
+- `src/server/index.ts` provides the HTTP API; reusable handlers live in `src/server/`.
 - `src/openapi.ts` generates the OpenAPI spec for the HTTP API.
 - `src/repository.ts` defines the game persistence interface.
 - `src/sqlite-repository.ts` implements the repository using SQLite.
@@ -16,7 +16,7 @@ This repository contains a TypeScript Texas Hold'em engine with local SQLite sta
 - `ui-player/` contains the React player UI (Vite + TypeScript).
 - `keycloak/realm.json` seeds Keycloak users and clients.
 - `poker.sqlite` is the local database file created at runtime (do not commit).
-- `METRICS.md` documents OpenTelemetry metrics emitted by the engine.
+- `context/METRICS.md` documents OpenTelemetry metrics emitted by the engine.
 - `docker-compose.yml`, `otel-collector-config.yaml`, `prometheus.yml` configure local observability.
 
 Add new modules under `src/` and keep cross-module responsibilities narrow.
@@ -57,7 +57,7 @@ React UI workflow:
 - TypeScript, 2-space indentation, semicolons enabled.
 - `camelCase` for variables/functions, `PascalCase` for classes/types.
 - File names use `kebab-case` (e.g., `poker-service.ts`) if new files are added.
-- Follow conventions in `STYLES.md` for readability, error handling, and explicit data flow.
+- Follow conventions in `context/STYLES.md` for readability, error handling, and explicit data flow.
 
 Add formatting or lint tooling before broad refactors to keep diffs stable.
 

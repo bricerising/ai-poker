@@ -11,7 +11,7 @@
     "build:player-ui": "npm --prefix ui-player run build",
     "dev": "tsx src/index.ts",
     "start": "node dist/index.js",
-    "serve": "tsx src/server.ts"
+    "serve": "tsx src/server/index.ts"
   },
   "dependencies": {
     "@opentelemetry/api": "^1.9.0",

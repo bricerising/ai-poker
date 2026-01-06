@@ -18,7 +18,7 @@ This file tracks key decisions and steps taken during development so the project
 
 - Texas Hold'em flow: create game, add up to 8 players, deal hands, deal flop/turn/river, showdown, reset hand.
 - Persistent state in SQLite: players, hands, deck, community cards, and game stage.
-- HTTP API in `src/server.ts` for the React UI, including `GET /games`.
+- HTTP API in `src/server/index.ts`, with reusable handlers in `src/server/`.
 - OpenTelemetry metrics in `src/telemetry.ts` (documented in `METRICS.md`).
 - React admin UI in `ui/` plus a player UI in `ui-player/`.
 - Grafana dashboard provisioned for the engine metrics.
@@ -35,7 +35,7 @@ This file tracks key decisions and steps taken during development so the project
 
 - `src/db.ts` — SQLite schema and DB helper.
 - `src/poker.ts` — game logic and stage transitions.
-- `src/server.ts` — HTTP API for UI.
+- `src/server/index.ts` — HTTP API entrypoint; handler modules live in `src/server/`.
 - `src/telemetry.ts` — OpenTelemetry metrics setup.
 - `src/openapi.ts` — OpenAPI spec generator.
 - `src/repository.ts` — persistence interface for game state.
@@ -43,8 +43,8 @@ This file tracks key decisions and steps taken during development so the project
 - `src/index.ts` — CLI utility.
 - `ui/` — React admin UI project (Vite + TypeScript).
 - `ui-player/` — React player UI project (Vite + TypeScript).
-- `METRICS.md` — list of emitted metrics and attributes.
-- `AGENTS.md` — contributor guidelines.
+- `context/METRICS.md` — list of emitted metrics and attributes.
+- `context/AGENTS.md` — contributor guidelines.
 - `docker-compose.yml`, `otel-collector-config.yaml`, `prometheus.yml` — local observability stack.
 - `grafana/` — Grafana provisioning and dashboard.
 - `keycloak/realm.json` — Keycloak realm, clients, and demo users.
